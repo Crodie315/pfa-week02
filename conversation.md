@@ -79,7 +79,34 @@ Review notes given: bounding boxes overestimate the overlap of rounded shapes, a
 - **Recording:** still to do, including one thing that did not work (for example, the bounding-box overlap deleting objects whose rounded surfaces do not actually touch).
 - **Testing honesty:** the assistant could only syntax-check code in its own environment; all real behavior was confirmed by the student running it in Maya.
 
+## 10. Revision after feedback: a new kind of problem
+
+**Feedback (Isaac):** the README was honest and the delete was well guarded, but the tool stayed too close to A1. Both were random spawners. Aim for a new kind of problem.
+
+**Student:** Asked for help revising the assignment to address this.
+
+**Assistant:** Proposed three directions: (1) an Overlap Resolver that works on any objects already in the scene, (2) a Drop to Surface tool that uses raycasting, or (3) keeping the spawner and only polishing it. It pointed out that option 3 would not answer the feedback.
+
+**Student:** Chose the Overlap Resolver.
+
+**Assistant:** Wrote `overlap_resolver.py`. Its design came from the spawner's biggest flaw: deleting overlapping objects destroyed output, which is why the spawner never reached the requested count. The new tool:
+
+- Works on the selection or on every top-level object in the scene. Selected groups are moved as one unit, a selected child of a selected group is dropped so it is not moved twice, and cameras, lights and empty groups are skipped.
+- Reuses the union-find grouping from section 7 to find clusters of overlapping objects.
+- Resolves overlaps by finding, for each overlapping pair, the axis with the smallest overlap (the cheapest way out) and pushing the pair apart along it. Each object moves half the distance, or the whole distance if the other object is locked. The push repeats until nothing overlaps or the pass limit is reached, because moving A out of B can push it into C.
+- Treats objects with a locked translate as fixed, has a "Keep on ground" option (push in X and Z only), and has a Gap setting.
+- Keeps both habits: Find, Resolve and Clear each run in their own undo chunk, and the only nodes the tool deletes are its own red marker curves, under a tagged group.
+- Keeps the overlap logic in pure functions with no Maya calls, so it can be tested without Maya.
+
+**Testing:** The assistant had no Maya, so it tested the pure logic directly: two overlapping cubes, a locked object, two locked objects (reported as still overlapping), touching cubes (not counted), chained clusters, identical boxes, the Gap setting, and 50 random crowded scenes of 40 objects each (all resolved, worst case 36 passes). It also ran the Maya-side code against a fake `maya.cmds` scene: the locked wall did not move, the camera and the distant object were untouched, old markers were cleared, and every undo chunk opened was closed. Real behaviour in Maya was then tested by the student.
+
+**Wrong turn: everything in one group.** The first live test used a scene from the spawner, where all 24 objects sit inside one group, `randomSpawn_grp`. Because groups moved as one piece, "All objects in scene" would have seen a single object and found nothing. The assistant spotted this from the student's screenshot before the resolver was run, and added a **Move groups as one piece** checkbox (untick it to check objects inside groups). It also made selecting a single group check the objects inside that group. The grouping logic was retested against a fake scene with a spawn group, a grouped chair and a table.
+
+**Wrong turn: two scripts sharing one space.** After the fix above, "All objects in scene" still reported no mesh objects, but only after the student had re-run the spawner to make a new scene. The cause was that Maya's Script Editor runs every script in one shared namespace. Both scripts defined `TAG_ATTR`, so loading the spawner replaced the resolver's value with `"randomSpawnerNodes"`. The resolver then treated every spawned object as one of its own markers and skipped it. It had worked the first time only because the resolver was loaded last. Fix: every setting in the resolver now starts with `OR_`, and its two functions that had the same names as the spawner's were renamed. An automatic check confirms the two files share no top-level names. The same change also made "All objects" find meshes directly from the mesh shapes, and button errors now appear in the window instead of failing silently.
+
+**What does not work yet:** overlap is measured with bounding boxes, not real mesh surfaces, so rounded or rotated objects can be pushed further than they need to be. A locked object in a tight corner can leave pairs that cannot be separated; the tool reports how many remain instead of claiming success.
+
 ## Files
 
-- `random_spawner.py`: flat paste-and-run script with a settings block.
-- `random_spawner_gui.py`: the GUI version with Spawn, Clear last, Delete overlapping groups and Undo.
+- `overlap_resolver.py`: the tool for this assignment (Find, Resolve, Clear markers, Undo).
+- `random_spawner_gui.py`: the first version, a random spawner with Spawn, Clear last, Delete overlapping groups and Undo. It is kept as the starting point and for making messy test scenes. (`random_spawner.py`, the earlier flat script from section 4, is not included.)
